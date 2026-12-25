@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="AudioSync.Core/AudioSync.Core.csproj" />
+  <Project Path="AudioSync.Desktop/AudioSync.Desktop.csproj" />
+  <Project Path="AudioSync.Cli/AudioSync.Cli.csproj" />
+  <Project Path="AudioSync.Tests/AudioSync.Tests.csproj" />
+</Solution>

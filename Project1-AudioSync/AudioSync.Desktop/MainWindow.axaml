@@ -1,0 +1,158 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:desktop="using:AudioSync.Desktop" xmlns:core="using:AudioSync.Core"
+        x:Class="AudioSync.Desktop.MainWindow"
+        Title="AudioSync" Width="1300" Height="820" MinWidth="780" MinHeight="590" Background="#15191F">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="11,6"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#67D2BF"/>
+      <Setter Property="Foreground" Value="#0F2523"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="#A3B4C0"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="52,*,5,282,32" ColumnDefinitions="*,Auto">
+    <Border Grid.ColumnSpan="2" BorderBrush="#303842" BorderThickness="0,0,0,1" Background="#20262E" Padding="16,0">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="AudioSync" Foreground="#E8F0F3" FontSize="20" FontWeight="SemiBold"
+                     Margin="0,0,15,0" VerticalAlignment="Center"/>
+          <Button x:Name="NewButton" Content="Новый" Click="NewProject"/>
+          <Button x:Name="OpenButton" Content="Открыть" Click="OpenProject"/>
+          <Button x:Name="SaveButton" Content="Сохранить" Click="SaveProject"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="ExportButton" Content="Экспорт" Click="Export"/>
+          <Button Content="Анализ звука" Click="ToggleAnalysis"/>
+          <Button Content="Справка" Click="ShowHelp"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="265,5,*">
+      <Border Background="#1B222A">
+        <Grid x:Name="MediaZone" DragDrop.AllowDrop="True" RowDefinitions="48,*,34">
+          <DockPanel Margin="12,0" VerticalAlignment="Center">
+            <Button DockPanel.Dock="Right" x:Name="AddButton" Content="+ Добавить" Click="AddFiles"/>
+            <TextBlock Text="Медиапул" Foreground="#E8F0F3" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <WrapPanel x:Name="MediaCards" Margin="9,4" ItemSpacing="8" LineSpacing="8"/>
+          </ScrollViewer>
+          <TextBlock Grid.Row="2" x:Name="MediaHint" Classes="muted" Margin="12,0" VerticalAlignment="Center"
+                     Text="Перетащите файлы сюда"/>
+        </Grid>
+      </Border>
+      <GridSplitter Grid.Column="1" Background="#303842" ResizeDirection="Columns"/>
+      <Grid Grid.Column="2" RowDefinitions="34,*,54" Background="#10151B">
+        <DockPanel Margin="14,0" VerticalAlignment="Center">
+          <TextBlock DockPanel.Dock="Right" x:Name="TimeText" Foreground="#8CE2D3" FontFamily="Consolas"
+                     Text="00:00:00.000" VerticalAlignment="Center"/>
+          <TextBlock DockPanel.Dock="Right" x:Name="AudioIndicator" Text="" Classes="muted" MaxWidth="240" Margin="0,0,14,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          <TextBlock Text="Просмотр камер" Foreground="#E8F0F3" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid Grid.Row="1" x:Name="PreviewGrid" Margin="10,0" ColumnSpacing="7" RowSpacing="7"/>
+        <DockPanel Grid.Row="2" Margin="12,0">
+          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <Button Content="|◀" ToolTip.Tip="В начало" Click="GoStart"/>
+            <Button Content="−5 с" Click="Back"/>
+            <Button Content="◀" ToolTip.Tip="На кадр назад" Click="PreviousFrame"/>
+            <Button x:Name="PlayButton" Content="Пуск" Click="TogglePlay" Classes="primary" MinWidth="60"/>
+            <Button Content="▶" ToolTip.Tip="На кадр вперёд" Click="NextFrame"/>
+            <Button Content="+5 с" Click="Forward"/>
+            <Button Content="▶|" ToolTip.Tip="В конец" Click="GoEnd"/>
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <ComboBox x:Name="AudioSource" MinWidth="112" SelectionChanged="AudioChanged"/>
+            <Slider x:Name="Volume" Minimum="0" Maximum="1" Value="0.7" Width="65" ValueChanged="VolumeChanged"
+                    ToolTip.Tip="Громкость"/>
+          </StackPanel>
+          <Slider x:Name="SeekSlider" Minimum="0" Maximum="1" Margin="11,0" VerticalAlignment="Center" ValueChanged="SeekChanged"/>
+        </DockPanel>
+      </Grid>
+    </Grid>
+    <GridSplitter Grid.Row="2" Background="#303842" ResizeDirection="Rows"/>
+    <Grid Grid.Row="3" RowDefinitions="44,34,*" Background="#181F27">
+      <DockPanel Margin="12,0" VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7">
+          <TextBlock Text="Таймлайн" Foreground="#E8F0F3" FontSize="14" FontWeight="SemiBold" Margin="0,0,5,0" VerticalAlignment="Center"/>
+          <Button x:Name="SyncButton" Content="Синхронизировать" Classes="primary" Click="Synchronize"/>
+          <Button x:Name="CancelButton" Content="Отмена" Click="Cancel"/>
+          <Button x:Name="RemoveButton" Content="Удалить дорожку" Click="RemoveClip"/>
+          <Button x:Name="UndoButton" Content="Отменить правку" Click="Undo"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <ComboBox x:Name="ModeBox" SelectedIndex="0" SelectionChanged="SettingsChanged">
+            <ComboBoxItem Content="Быстрый"/>
+            <ComboBoxItem Content="Плотный поиск"/>
+          </ComboBox>
+          <TextBlock x:Name="SearchDistanceLabel" Text="Широкий поиск, ± сек." Classes="muted" VerticalAlignment="Center"/>
+          <NumericUpDown x:Name="RangeBox" Minimum="1" Maximum="600" Value="60" FormatString="0" Width="58" ShowButtonSpinner="False"
+                         ValueChanged="SettingsChanged" ToolTip.Tip="Для широкого поиска без In/Out. Допустимое смещение от нуля эталона в обе стороны, в секундах."/>
+          <Slider x:Name="ZoomSlider" Minimum="1" Maximum="8" Value="1" Width="83"
+                  VerticalAlignment="Center" ValueChanged="ZoomChanged" ToolTip.Tip="Масштаб таймлайна"/>
+        </StackPanel>
+      </DockPanel>
+      <DockPanel Grid.Row="1" Margin="12,0,12,4" LastChildFill="True">
+        <Button DockPanel.Dock="Right" x:Name="WideSyncButton" Content="Широкий поиск" Click="SynchronizeWide"
+                ToolTip.Tip="Игнорирует ручную позицию, но учитывает участок In/Out"/>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button x:Name="InButton" Content="In (I)" Click="MarkIn" ToolTip.Tip="Начало выделения под курсором"/>
+          <Button x:Name="OutButton" Content="Out (O)" Click="MarkOut" ToolTip.Tip="Конец выделения под курсором"/>
+          <Button x:Name="ClearRangeButton" Content="Сбросить I/O" Click="ClearRange"/>
+          <TextBlock x:Name="RangeLabel" Text="Весь таймлайн" Classes="muted" VerticalAlignment="Center"/>
+        </StackPanel>
+      </DockPanel>
+      <ScrollViewer Grid.Row="2" x:Name="TimelineScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                    DragDrop.AllowDrop="True" Background="#151B22">
+        <desktop:WaveformTimeline x:Name="TimelineView" MinHeight="130"/>
+      </ScrollViewer>
+    </Grid>
+    <Border Grid.Row="4" Background="#20262E" Padding="12,0" BorderBrush="#303842" BorderThickness="0,1,0,0">
+      <TextBlock x:Name="StatusText" Classes="muted" Text="Перенесите клипы из медиапула на таймлайн." VerticalAlignment="Center"/>
+    </Border>
+
+
+    <Border Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" x:Name="AnalysisPane" IsVisible="False"
+            Width="300" Background="#1B222A" BorderBrush="#303842" BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="12" Spacing="8">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="×" Click="ToggleAnalysis" ToolTip.Tip="Скрыть анализ"/>
+            <TextBlock Text="Анализ звука" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ComboBox x:Name="AnalysisClips" HorizontalAlignment="Stretch" SelectionChanged="AnalysisClipChanged"/>
+          <TextBlock x:Name="AnalysisStage" Text="Запустите синхронизацию, чтобы увидеть анализ." TextWrapping="Wrap"/>
+          <TextBlock x:Name="AnalysisSource" Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="Эталон · спектрограмма входного PCM"/>
+          <desktop:AnalysisSpectrum x:Name="ReferenceSpectrum" Height="98"/>
+          <TextBlock Classes="muted" Text="Камера · спектрограмма входного PCM"/>
+          <desktop:AnalysisSpectrum x:Name="CameraSpectrum" Height="98"/>
+          <TextBlock Classes="muted" Text="Кандидаты SoundFingerprinting"/>
+          <ComboBox x:Name="AnalysisCandidates" HorizontalAlignment="Stretch" SelectionChanged="AnalysisCandidateChanged"/>
+          <TextBlock Classes="muted" Text="Метки: время эталона и камеры в исходниках"/>
+          <ListBox x:Name="AnalysisPoints" MaxHeight="160" SelectionChanged="AnalysisPointChanged">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="core:AnalysisPoint">
+                <StackPanel Orientation="Horizontal" Spacing="14">
+                  <TextBlock Text="{Binding ReferenceTime, StringFormat='{}{0:F3} с'}"/>
+                  <TextBlock Text="{Binding SourceTime, StringFormat='{}{0:F3} с'}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+    <ListBox x:Name="ClipList" IsVisible="False" SelectionChanged="SelectionChanged"/>
+
+  </Grid>
+</Window>

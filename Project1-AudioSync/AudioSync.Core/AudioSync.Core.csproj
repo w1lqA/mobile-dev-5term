@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SoundFingerprinting" Version="18.0.0" />
+    <InternalsVisibleTo Include="AudioSync.Tests" />
+  </ItemGroup>
+</Project>
