@@ -28,11 +28,9 @@ public sealed class WaveformTimeline : Control
     private const int Sidebar = 176;
     private int pressed = -1;
     private Point press;
-    private enum Gesture { None, Move, Reorder, TrimStart, TrimEnd, Range, RangeStart, RangeEnd }
+    private enum Gesture { None, Move, Reorder, TrimStart, TrimEnd }
     private Gesture gesture;
-    private double? rangeIn, rangeOut, dragIn, dragOut;
-    private static readonly IBrush RangeFill = new SolidColorBrush(Color.Parse("#3367D2BF"));
-    private static readonly IPen RangeBorder = new Pen(new SolidColorBrush(Color.Parse("#67D2BF")), 1.5);
+    private static readonly IPen TrimHandlePen = new Pen(new SolidColorBrush(Color.Parse("#67D2BF")), 1.5);
     private bool moved;
     private double dragDelta;
     private double start;
@@ -45,7 +43,6 @@ public sealed class WaveformTimeline : Control
     public event Action<int, double>? TrackMoved;
     public event Action<int, int>? TrackReordered;
     public event Action<int, bool, double>? TrackTrimmed;
-    public event Action<double?, double?>? RangeChanged;
     public double TimeAt(Point point) => start + (point.X - Sidebar) / Scale;
     private double X(double time) => Sidebar + (time - start) * Scale;
 
@@ -56,13 +53,6 @@ public sealed class WaveformTimeline : Control
         end = maximum;
         Width = Sidebar + Math.Max(100, width - Sidebar) * zoom;
         Height = Top + RowHeight * tracks.Count + 12;
-        InvalidateVisual();
-    }
-
-    public void SetAnalysisRange(double? from, double? to)
-    {
-        rangeIn = from;
-        rangeOut = to;
         InvalidateVisual();
     }
 
@@ -123,8 +113,8 @@ public sealed class WaveformTimeline : Control
                 context.DrawRectangle(track.Selected ? Active : ClipFill, Lines, new Rect(x, y + 4, width, RowHeight - 8), 4, 4);
                 if (track.Selected && width >= 18)
                 {
-                    context.DrawLine(RangeBorder, new Point(x + 3, y + 13), new Point(x + 3, y + RowHeight - 13));
-                    context.DrawLine(RangeBorder, new Point(x + width - 3, y + 13), new Point(x + width - 3, y + RowHeight - 13));
+                    context.DrawLine(TrimHandlePen, new Point(x + 3, y + 13), new Point(x + 3, y + RowHeight - 13));
+                    context.DrawLine(TrimHandlePen, new Point(x + width - 3, y + 13), new Point(x + width - 3, y + RowHeight - 13));
                 }
                 using (context.PushClip(new Rect(x + 2, y + 5, Math.Max(1, width - 4), RowHeight - 10)))
                 {
@@ -156,7 +146,6 @@ public sealed class WaveformTimeline : Control
             }
         }
 
-        DrawRange(context);
         double cursor = X(position);
         context.DrawLine(PlayheadPen, new Point(cursor, 1), new Point(cursor, Bounds.Height));
         if (moved && pressed >= 0)
@@ -173,47 +162,11 @@ public sealed class WaveformTimeline : Control
         }
     }
 
-    private void DrawRange(DrawingContext context)
-    {
-        if (Bounds.Width <= Sidebar) return;
-        bool preview = IsRulerGesture && moved;
-        double? from = preview ? dragIn : rangeIn;
-        double? to = preview ? dragOut : rangeOut;
-        if (from is double left && to is double right)
-        {
-            double x1 = Math.Clamp(X(Math.Min(left, right)), Sidebar, Bounds.Width);
-            double x2 = Math.Clamp(X(Math.Max(left, right)), Sidebar, Bounds.Width);
-            if (x2 > x1) context.FillRectangle(RangeFill, new Rect(x1, 0, x2 - x1, Bounds.Height));
-        }
-        DrawMarker(context, from, "I");
-        DrawMarker(context, to, "O");
-    }
-
-    private void DrawMarker(DrawingContext context, double? time, string letter)
-    {
-        if (time is not double value || value < start || value > end || Bounds.Width <= Sidebar) return;
-        double x = X(value);
-        context.DrawLine(RangeBorder, new Point(x, 0), new Point(x, Bounds.Height));
-        context.FillRectangle(Header, new Rect(x, 1, 14, 17));
-        Label(context, letter, Ink, x + 3, 0);
-    }
-
-    private bool IsRulerGesture => gesture is Gesture.Range or Gesture.RangeStart or Gesture.RangeEnd;
-
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         press = e.GetPosition(this);
-        if (press.Y < Top && tracks.Count > 0 && press.X >= Sidebar)
-        {
-            Focus();
-            gesture = rangeIn is double from && Math.Abs(press.X - X(from)) <= 8 ? Gesture.RangeStart
-                : rangeOut is double to && Math.Abs(press.X - X(to)) <= 8 ? Gesture.RangeEnd : Gesture.Range;
-            BeginCapture(e);
-            return;
-        }
-
         int row = press.Y < Top ? -1 : (int)((press.Y - Top) / RowHeight);
         if (row < 0 || row >= tracks.Count)
         {
@@ -259,18 +212,6 @@ public sealed class WaveformTimeline : Control
         moved |= Math.Abs(point.X - press.X) + Math.Abs(point.Y - press.Y) > 4;
         if (!moved) return;
 
-        if (IsRulerGesture)
-        {
-            double time = Math.Clamp(TimeAt(point), start, end);
-            (dragIn, dragOut) = gesture switch
-            {
-                Gesture.RangeStart => ((double?)time, rangeOut),
-                Gesture.RangeEnd => (rangeIn, (double?)time),
-                _ => ((double?)Math.Min(TimeAt(press), time), (double?)Math.Max(TimeAt(press), time))
-            };
-        }
-        else
-        {
             var track = tracks[pressed];
             double shift = (point.X - press.X) / Scale;
             double margin = Math.Min(0.01, track.Duration);
@@ -282,7 +223,6 @@ public sealed class WaveformTimeline : Control
                 Gesture.Move when !track.Reference => shift,
                 _ => 0
             };
-        }
 
         InvalidateVisual();
     }
@@ -303,8 +243,6 @@ public sealed class WaveformTimeline : Control
         {
             if (action != Gesture.Reorder) SeekRequested?.Invoke(TimeAt(location));
         }
-        else if (action is Gesture.Range or Gesture.RangeStart or Gesture.RangeEnd)
-            RangeChanged?.Invoke(dragIn, dragOut);
         else if (action == Gesture.Reorder)
             TrackReordered?.Invoke(index, Math.Clamp((int)((location.Y - Top) / RowHeight), 0, tracks.Count - 1));
         else if (action is Gesture.TrimStart or Gesture.TrimEnd)

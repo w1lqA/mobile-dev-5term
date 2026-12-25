@@ -19,8 +19,7 @@ public sealed partial class MainWindow
     private static readonly IBrush TextBrush = new SolidColorBrush(Color.Parse("#EDF4F7"));
     private static readonly IBrush MutedBrush = new SolidColorBrush(Color.Parse("#9FB1C1"));
     private readonly Stack<EditState> undo = new();
-    private double? rangeIn, rangeOut;
-    private TimeRange? AnalysisRange => rangeIn is double from && rangeOut is double to ? new(from, to) : null;
+    private readonly Stack<EditState> redo = new();
     private readonly List<CameraTile> cameras = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly string dragPrefix = Guid.NewGuid().ToString("N") + "|";
@@ -55,7 +54,6 @@ public sealed partial class MainWindow
         TimelineView.SeekRequested += Seek;
         TimelineView.TrackMoved += MoveTrack;
         TimelineView.TrackTrimmed += TrimTrack;
-        TimelineView.RangeChanged += ChangeRange;
         TimelineView.TrackReordered += Reorder;
         TimelineScroll.SizeChanged += (_, _) => { if (ready) UpdateTimeline(); };
         DragDrop.AddDragOverHandler(MediaZone, DragOver);
@@ -134,7 +132,6 @@ public sealed partial class MainWindow
             row.Correlation = null;
             row.Confidence = null;
             row.Status = "";
-            row.ManuallyPositioned = false;
             row.SourceIn = 0;
             row.SourceOut = null;
             clips.Add(row);
@@ -202,13 +199,6 @@ public sealed partial class MainWindow
             row.Duration, row.SourceIn, row.SourceDuration, row == reference, row == ClipList.SelectedItem)).ToArray();
         TimelineView.SetTracks(tracks, timelineStart, timelineEnd, Math.Max(720, TimelineScroll.Bounds.Width - 8), ZoomSlider.Value);
         playPosition = Math.Clamp(playPosition, timelineStart, timelineEnd);
-        TimelineView.SetAnalysisRange(rangeIn, rangeOut);
-        var text = AnalysisRange is TimeRange range ? $"{range.Start:0.000} → {range.End:0.000} с  ·  {range.Length:0.000} с"
-            : rangeIn is double from ? $"In {from:0.000} с  ·  укажите Out"
-            : rangeOut is double to ? $"Out {to:0.000} с  ·  укажите In" : "Весь таймлайн";
-        RangeLabel.Text = text;
-        InButton.IsEnabled = OutButton.IsEnabled = ready && clips.Count > 0 && operation is null;
-        ClearRangeButton.IsEnabled = operation is null && (rangeIn is not null || rangeOut is not null);
         UpdateClock();
     }
 
@@ -290,7 +280,6 @@ public sealed partial class MainWindow
         SaveUndo();
         var row = clips[index];
         row.Adjustment = Math.Clamp(row.Adjustment + Math.Round(shift, 3), -86400, 86400);
-        row.ManuallyPositioned = true;
         row.Correlation = null;
         row.Confidence = null;
         row.Status = "Ручное позиционирование";
@@ -311,16 +300,23 @@ public sealed partial class MainWindow
         RestartPreview();
     }
 
-    private void SaveUndo() => undo.Push(new EditState(clips.Select(row => new ClipState(row, row.AutoOffset, row.Adjustment,
-        row.Correlation, row.Confidence, row.Status, row.SourceIn, row.SourceOut, row.ManuallyPositioned)).ToArray(), rangeIn, rangeOut, playPosition));
+    private EditState CaptureEdit() => new(clips.Select(row => new ClipState(row, row.AutoOffset, row.Adjustment,
+        row.Correlation, row.Confidence, row.Status, row.SourceIn, row.SourceOut)).ToArray(), playPosition);
 
-    private void Undo(object? sender, RoutedEventArgs args)
+    private void SaveUndo()
     {
-        if (operation is not null || !undo.TryPop(out var previous)) return;
+        undo.Push(CaptureEdit());
+        redo.Clear();
+    }
+
+    private void ApplyHistory(bool forward)
+    {
+        var source = forward ? redo : undo;
+        var destination = forward ? undo : redo;
+        if (operation is not null || !source.TryPop(out var previous)) return;
+        destination.Push(CaptureEdit());
         PausePlayback();
         clips.Clear();
-        rangeIn = previous.In;
-        rangeOut = previous.Out;
         playPosition = previous.Playhead;
         foreach (var state in previous.Clips)
         {
@@ -331,7 +327,6 @@ public sealed partial class MainWindow
             state.Row.Status = state.Status;
             state.Row.SourceIn = state.SourceIn;
             state.Row.SourceOut = state.SourceOut;
-            state.Row.ManuallyPositioned = state.ManuallyPositioned;
             clips.Add(state.Row);
         }
         reference = clips.FirstOrDefault();
@@ -341,44 +336,11 @@ public sealed partial class MainWindow
         RestartPreview();
     }
 
-    private void MarkIn(object? sender, RoutedEventArgs args) => SetMarker(true);
-    private void MarkOut(object? sender, RoutedEventArgs args) => SetMarker(false);
-    private void ClearRange(object? sender, RoutedEventArgs args) => ChangeRange(null, null);
-
-    private void SetMarker(bool markIn)
-    {
-        if (clips.Count == 0) return;
-        double? other = markIn ? rangeOut : rangeIn;
-        ChangeRange(markIn ? playPosition : other, markIn ? other : playPosition);
-    }
-
-    private void ChangeRange(double? from, double? to)
-    {
-        if (!ready || operation is not null || clips.Count == 0) return;
-        rangeIn = from is double start ? Math.Clamp(start, timelineStart, timelineEnd) : null;
-        rangeOut = to is double end ? Math.Clamp(end, timelineStart, timelineEnd) : null;
-        if (rangeIn is double left && rangeOut is double right)
-        {
-            if (left > right)
-                (rangeIn, rangeOut) = (right, left);
-            if (Math.Abs(right - left) < 0.001)
-                rangeOut = null;
-        }
-        dirty = true;
-        Refresh();
-    }
-
     private bool HandleTimelineShortcut(KeyEventArgs args)
     {
         if (FocusManager?.GetFocusedElement() is TextBox or NumericUpDown or ComboBox || args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
             args.KeyModifiers.HasFlag(KeyModifiers.Alt))
             return false;
-
-        if (args.KeyModifiers == KeyModifiers.None)
-        {
-            if (args.PhysicalKey == PhysicalKey.I || args.Key == Key.I) { SetMarker(true); return true; }
-            if (args.PhysicalKey == PhysicalKey.O || args.Key == Key.O) { SetMarker(false); return true; }
-        }
 
         if (args.KeyModifiers == KeyModifiers.Shift &&
             args.PhysicalKey is PhysicalKey.BracketLeft or PhysicalKey.BracketRight &&
@@ -641,9 +603,9 @@ public sealed partial class MainWindow
         finally { source.Dispose(); }
     }
 
-    private sealed record EditState(ClipState[] Clips, double? In, double? Out, double Playhead);
+    private sealed record EditState(ClipState[] Clips, double Playhead);
     private sealed record ClipState(ClipRow Row, double? AutoOffset, double Adjustment, double? Correlation, double? Confidence,
-        string Status, double SourceIn, double? SourceOut, bool ManuallyPositioned);
+        string Status, double SourceIn, double? SourceOut);
     private sealed record CameraTile(ClipRow Row, Grid View, Image Image, TextBlock Unavailable)
     {
         public WriteableBitmap Surface { get; } = PreviewDecoder.CreateSurface();

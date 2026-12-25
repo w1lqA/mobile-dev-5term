@@ -29,10 +29,6 @@ public sealed class ProjectTests
             Assert.Equal(project.Analysis, loaded.Analysis);
             Assert.Equal(clip, Assert.Single(loaded.Clips));
             Assert.Equal(-1.25, loaded.Clips[0].Offset);
-            var settingsPath = Path.Combine(root, "settings.json");
-            var settings = new UserSettings(true, project.Analysis);
-            await ProjectFiles.SaveAsync(settingsPath, settings);
-            Assert.Equal(settings, await ProjectFiles.ReadAsync<UserSettings>(settingsPath));
 
             var csv = Path.Combine(root, "result.csv");
             var json = Path.Combine(root, "result.json");

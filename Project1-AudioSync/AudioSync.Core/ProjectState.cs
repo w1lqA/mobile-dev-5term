@@ -15,13 +15,12 @@ public sealed record AnalysisOptions(SyncMode Mode = SyncMode.Fast, int MaxOffse
     }
 }
 
-public sealed record SavedClip(string Path, double? AutoOffset, double Adjustment, double? Correlation, string Status, double SourceIn = 0, double? SourceOut = null, bool ManuallyPositioned = false, double? SourceDuration = null, double? Confidence = null)
+public sealed record SavedClip(string Path, double? AutoOffset, double Adjustment, double? Correlation, string Status, double SourceIn = 0, double? SourceOut = null, double? SourceDuration = null, double? Confidence = null)
 {
     public double? Offset => AutoOffset is double offset ? offset + Adjustment : Adjustment == 0 ? null : Adjustment;
 }
 
-public sealed record SyncProject(int Version, string Name, string? ReferencePath, AnalysisOptions Analysis, SavedClip[] Clips, string[]? MediaPool = null, double? RangeIn = null, double? RangeOut = null);
-public sealed record UserSettings(bool Dark, AnalysisOptions Analysis);
+public sealed record SyncProject(int Version, string Name, string? ReferencePath, AnalysisOptions Analysis, SavedClip[] Clips, string[]? MediaPool = null);
 
 public static class ProjectFiles
 {
@@ -50,9 +49,6 @@ public static class ProjectFiles
             throw new InvalidDataException("Неверный формат или версия проекта.");
         if (project.MediaPool?.Any(path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) == true)
             throw new InvalidDataException("В медиапуле есть неверный путь.");
-        if (project.RangeIn is double from && !double.IsFinite(from) || project.RangeOut is double to && !double.IsFinite(to) ||
-            project.RangeIn is double start && project.RangeOut is double end && start >= end)
-            throw new InvalidDataException("Неверные границы анализа.");
         project.Analysis.Validate();
         if (project.Clips.Select(clip => clip.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.Clips.Length ||
             (project.ReferencePath is not null && !project.Clips.Any(clip => clip.Path == project.ReferencePath)))

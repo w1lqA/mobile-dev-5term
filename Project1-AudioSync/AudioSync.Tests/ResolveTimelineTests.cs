@@ -32,4 +32,27 @@ public sealed class ResolveTimelineTests
         Assert.Equal("1001/1000s", rate.Time(30));
         Assert.Equal(30, rate.Frames(1));
     }
+    [Fact]
+    public void ExportsEmbeddedTimecodeWithoutMovingOrUntrimmingTheClip()
+    {
+        var info = new MediaInfo(TimeSpan.FromSeconds(60), 1280, 720, true, "24/1",
+            SourceTimecode: "01:00:31:18");
+        var doc = ResolveTimeline.Create("Timecode", [
+            new ResolveClip(Path.GetFullPath("anchor.mov"), 0, info),
+            new ResolveClip(Path.GetFullPath("camera.mov"), 7, info, 5, 15)]);
+        var asset = doc.Descendants("asset").Last();
+        var clip = doc.Descendants("asset-clip").Last();
+        Assert.Equal("14527/4s", (string?)asset.Attribute("start"));
+        Assert.Equal("14547/4s", (string?)clip.Attribute("start"));
+        Assert.Equal("7s", (string?)clip.Attribute("offset"));
+        Assert.Equal("10s", (string?)clip.Attribute("duration"));
+    }
+
+    [Theory]
+    [InlineData("00:01:00;02", 1800)]
+    [InlineData("00:10:00;00", 17982)]
+    public void ConvertsDropFrameLabelsToFrameCounts(string timecode, long frames)
+    {
+        Assert.Equal(frames, new FrameRate(30000, 1001).TimecodeFrames(timecode));
+    }
 }

@@ -7,7 +7,7 @@
     <Style Selector="Button">
       <Setter Property="Padding" Value="11,6"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="CornerRadius" Value="0"/>
     </Style>
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="#67D2BF"/>
@@ -80,38 +80,18 @@
       </Grid>
     </Grid>
     <GridSplitter Grid.Row="2" Background="#303842" ResizeDirection="Rows"/>
-    <Grid Grid.Row="3" RowDefinitions="44,34,*" Background="#181F27">
+    <Grid Grid.Row="3" RowDefinitions="44,*" Background="#181F27">
       <DockPanel Margin="12,0" VerticalAlignment="Center">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7">
           <TextBlock Text="Таймлайн" Foreground="#E8F0F3" FontSize="14" FontWeight="SemiBold" Margin="0,0,5,0" VerticalAlignment="Center"/>
           <Button x:Name="SyncButton" Content="Синхронизировать" Classes="primary" Click="Synchronize"/>
-          <Button x:Name="CancelButton" Content="Отмена" Click="Cancel"/>
-          <Button x:Name="RemoveButton" Content="Удалить дорожку" Click="RemoveClip"/>
-          <Button x:Name="UndoButton" Content="Отменить правку" Click="Undo"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-          <ComboBox x:Name="ModeBox" SelectedIndex="0" SelectionChanged="SettingsChanged">
-            <ComboBoxItem Content="Быстрый"/>
-            <ComboBoxItem Content="Плотный поиск"/>
-          </ComboBox>
-          <TextBlock x:Name="SearchDistanceLabel" Text="Широкий поиск, ± сек." Classes="muted" VerticalAlignment="Center"/>
-          <NumericUpDown x:Name="RangeBox" Minimum="1" Maximum="600" Value="60" FormatString="0" Width="58" ShowButtonSpinner="False"
-                         ValueChanged="SettingsChanged" ToolTip.Tip="Для широкого поиска без In/Out. Допустимое смещение от нуля эталона в обе стороны, в секундах."/>
           <Slider x:Name="ZoomSlider" Minimum="1" Maximum="8" Value="1" Width="83"
                   VerticalAlignment="Center" ValueChanged="ZoomChanged" ToolTip.Tip="Масштаб таймлайна"/>
         </StackPanel>
       </DockPanel>
-      <DockPanel Grid.Row="1" Margin="12,0,12,4" LastChildFill="True">
-        <Button DockPanel.Dock="Right" x:Name="WideSyncButton" Content="Широкий поиск" Click="SynchronizeWide"
-                ToolTip.Tip="Игнорирует ручную позицию, но учитывает участок In/Out"/>
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <Button x:Name="InButton" Content="In (I)" Click="MarkIn" ToolTip.Tip="Начало выделения под курсором"/>
-          <Button x:Name="OutButton" Content="Out (O)" Click="MarkOut" ToolTip.Tip="Конец выделения под курсором"/>
-          <Button x:Name="ClearRangeButton" Content="Сбросить I/O" Click="ClearRange"/>
-          <TextBlock x:Name="RangeLabel" Text="Весь таймлайн" Classes="muted" VerticalAlignment="Center"/>
-        </StackPanel>
-      </DockPanel>
-      <ScrollViewer Grid.Row="2" x:Name="TimelineScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+      <ScrollViewer Grid.Row="1" x:Name="TimelineScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                     DragDrop.AllowDrop="True" Background="#151B22">
         <desktop:WaveformTimeline x:Name="TimelineView" MinHeight="130"/>
       </ScrollViewer>

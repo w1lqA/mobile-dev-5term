@@ -20,6 +20,34 @@ public readonly record struct FrameRate(int Numerator, int Denominator)
 
     public long Frames(double seconds) => (long)Math.Round(seconds * FramesPerSecond, MidpointRounding.AwayFromZero);
 
+    public long TimecodeFrames(string? timecode)
+    {
+        if (timecode is not { Length: 11 } || timecode[2] != ':' || timecode[5] != ':' ||
+            timecode[8] is not (':' or ';') ||
+            !int.TryParse(timecode.AsSpan(0, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int hours) ||
+            !int.TryParse(timecode.AsSpan(3, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) ||
+            !int.TryParse(timecode.AsSpan(6, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ||
+            !int.TryParse(timecode.AsSpan(9, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int frames))
+            return 0;
+
+        int nominal = (int)Math.Round(FramesPerSecond);
+        if (minutes >= 60 || seconds >= 60 || frames >= nominal)
+            return 0;
+
+        int elapsedMinutes = hours * 60 + minutes;
+        long total = ((long)elapsedMinutes * 60 + seconds) * nominal + frames;
+        if (timecode[8] == ';' && nominal is 30 or 60 &&
+            (long)Numerator * 1001 == (long)nominal * 1000 * Denominator)
+        {
+            int skipped = nominal / 15;
+            if (minutes % 10 != 0 && seconds == 0 && frames < skipped)
+                return 0;
+            total -= skipped * (elapsedMinutes - elapsedMinutes / 10);
+        }
+
+        return total;
+    }
+
     public string Time(long frames)
     {
         long numerator = checked(frames * Denominator);
@@ -59,9 +87,10 @@ public static class ResolveTimeline
             string assetId = "r" + (3 + 2 * i);
             string filename = Path.GetFileName(clip.Path);
             string sourceDuration = sourceRate.Time(Math.Max(1, sourceRate.Frames(clip.Info.Duration!.Value.TotalSeconds)));
+            long sourceStart = sourceRate.TimecodeFrames(clip.Info.SourceTimecode);
             resources.Add(Format(formatId, clip.Info, sourceRate));
             var asset = new XElement("asset", new XAttribute("id", assetId), new XAttribute("name", filename),
-                new XAttribute("start", "0s"), new XAttribute("duration", sourceDuration),
+                new XAttribute("start", sourceRate.Time(sourceStart)), new XAttribute("duration", sourceDuration),
                 new XAttribute("hasVideo", "1"), new XAttribute("format", formatId));
             if (clip.Info.HasAudio)
             {
@@ -76,7 +105,7 @@ public static class ResolveTimeline
             long start = rate.Frames(clip.OffsetSeconds - origin);
             double visibleDuration = (clip.SourceOut ?? clip.Info.Duration.Value.TotalSeconds) - clip.SourceIn;
             long duration = Math.Max(1, rate.Frames(visibleDuration));
-            string sourceIn = sourceRate.Time(sourceRate.Frames(clip.SourceIn));
+            string sourceIn = sourceRate.Time(sourceStart + sourceRate.Frames(clip.SourceIn));
             end = Math.Max(end, start + duration);
             spineGap.Add(new XElement("asset-clip", new XAttribute("name", filename),
                 new XAttribute("ref", assetId), new XAttribute("lane", clips.Count - i),

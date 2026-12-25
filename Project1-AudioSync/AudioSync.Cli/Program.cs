@@ -91,8 +91,7 @@ static async Task<int> Sync(string[] args, CancellationToken token)
         try
         {
             var clip = await ReadTiming(probe, path, token);
-            var match = await alignment.MatchAsync(paths[0], reference, path, clip, null, 0,
-                options.MaxOffsetSeconds, options, token);
+            var match = await alignment.MatchAsync(paths[0], reference, path, clip, options, token, maxOffset: options.MaxOffsetSeconds);
             string status = match.Status switch
             {
                 AlignmentStatus.Matched => "Синхронизирован",
@@ -117,12 +116,12 @@ static async Task<int> Sync(string[] args, CancellationToken token)
     return results.Any(row => row.Offset is null) ? 3 : 0;
 }
 
-static async Task<ClipTiming> ReadTiming(FfprobeMediaInfoProvider probe, string path, CancellationToken token)
+static async Task<double> ReadTiming(FfprobeMediaInfoProvider probe, string path, CancellationToken token)
 {
     var info = await probe.ReadAsync(path, token);
     if (!info.HasAudio || info.Duration is not TimeSpan duration || duration <= TimeSpan.Zero)
         throw new InvalidDataException("Для синхронизации нужен звуковой поток с известной длительностью.");
-    return new ClipTiming(0, 0, duration.TotalSeconds);
+    return duration.TotalSeconds;
 }
 
 static async Task WriteExport(string output, IReadOnlyList<SavedClip> rows, CancellationToken token)

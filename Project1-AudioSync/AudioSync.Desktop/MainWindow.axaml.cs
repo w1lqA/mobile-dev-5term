@@ -13,15 +13,12 @@ namespace AudioSync.Desktop;
 
 public sealed partial class MainWindow : Window
 {
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AudioSync", "settings.json");
     private static readonly FilePickerFileType ProjectType = new("Проект AudioSync") { Patterns = ["*.audiosync.json"] };
     private readonly ObservableCollection<ClipRow> clips = [];
     private readonly List<ClipRow> media = [];
     private readonly FfprobeMediaInfoProvider mediaInfo = new();
     private readonly FfmpegAudioExtractor extractor = new();
     private readonly TimelineAlignment alignment = new();
-    private readonly SemaphoreSlim settingsWrite = new(1);
     private CancellationTokenSource? operation;
     private ClipRow? reference;
     private string? projectPath;
@@ -34,54 +31,12 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ClipList.ItemsSource = clips;
         InitializeEditor();
-        Opened += async (_, _) => await LoadSettings();
+        ready = true;
+        Refresh();
         Closing += VerifyClose;
     }
 
-    private AnalysisOptions Analysis => new(ModeBox.SelectedIndex == 1 ? SyncMode.Precise : SyncMode.Fast,
-        (int)(RangeBox.Value ?? 60));
-
-    private async Task LoadSettings()
-    {
-        try
-        {
-            if (File.Exists(SettingsPath))
-            {
-                var settings = await ProjectFiles.ReadAsync<UserSettings>(SettingsPath);
-                if (settings.Analysis is null) throw new InvalidDataException("Параметры анализа отсутствуют.");
-                settings.Analysis.Validate();
-                ApplyAnalysis(settings.Analysis);
-            }
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            StatusText.Text = $"Настройки не загружены: {error.Message}";
-        }
-
-        ready = true;
-        Refresh();
-    }
-
-    private async void SettingsChanged(object? sender, RoutedEventArgs args)
-    {
-        if (!ready || operation is not null)
-            return;
-
-        if (clips.Count > 0)
-            dirty = true;
-
-        var settings = new UserSettings(true, Analysis);
-        await settingsWrite.WaitAsync();
-        try { await ProjectFiles.SaveAsync(SettingsPath, settings); }
-        catch (Exception error) when (IsFileError(error)) { StatusText.Text = error.Message; }
-        finally { settingsWrite.Release(); }
-    }
-
-    private void ApplyAnalysis(AnalysisOptions options)
-    {
-        ModeBox.SelectedIndex = options.Mode == SyncMode.Precise ? 1 : 0;
-        RangeBox.Value = options.MaxOffsetSeconds;
-    }
+    private static readonly AnalysisOptions Analysis = new();
 
     private async void AddFiles(object? sender, RoutedEventArgs args) => await Run(async token =>
     {
@@ -139,29 +94,14 @@ public sealed partial class MainWindow : Window
         catch (Exception error) when (IsFileError(error)) { row.Details = error.Message; }
     }
 
-    private async void Synchronize(object? sender, RoutedEventArgs args) => await SynchronizeClips(false);
+    private async void Synchronize(object? sender, RoutedEventArgs args) => await SynchronizeClips();
 
-    private async void SynchronizeWide(object? sender, RoutedEventArgs args) => await SynchronizeClips(true);
 
-    private Task SynchronizeClips(bool wide) => Run(async token =>
+    private Task SynchronizeClips() => Run(async token =>
     {
         if (reference is not { HasAudio: true } anchor)
             return;
 
-        if ((rangeIn is null) != (rangeOut is null))
-        {
-            StatusText.Text = "Задайте обе границы I/O или очистите выделение.";
-            return;
-        }
-
-        var range = AnalysisRange;
-        if (range is TimeRange selected && selected.Intersect(anchor.Timing.Visible).Length < 1.5)
-        {
-            StatusText.Text = "Отметьте хотя бы 1,5 секунды общего звука на верхней дорожке.";
-            return;
-        }
-
-        var options = Analysis;
         ResetAnalysis();
         var candidates = clips.Where(clip => clip != anchor && clip.HasAudio).ToArray();
         bool undoSaved = false;
@@ -172,24 +112,23 @@ public sealed partial class MainWindow : Window
             var clip = candidates[i];
             var trace = StartAnalysis(anchor, clip);
             var progress = new Progress<AnalysisProgress>(update => ReceiveAnalysis(trace, update));
-            bool local = !wide && (clip.ManuallyPositioned || clip.Confidence is not null || clip.Correlation is not null);
-            StatusText.Text = $"{(local ? "Локальное уточнение" : "Поиск")} {i + 1} из {candidates.Length} · {clip.Name}";
+            StatusText.Text = $"Синхронизация {i + 1} из {candidates.Length} · {clip.Name}";
             try
             {
                 double position = clip.Position;
-                var result = await alignment.MatchAsync(anchor.Path, anchor.Timing, clip.Path, clip.Timing,
-                    range, local ? position : 0, local ? Math.Min(2, options.MaxOffsetSeconds) : options.MaxOffsetSeconds,
-                    options, token, searchWholeClip: !local && range is not null, progress: progress);
+                var result = await alignment.MatchAsync(anchor.Path, anchor.SourceDuration, clip.Path, clip.SourceDuration,
+                    Analysis, token, progress: progress);
                 if (!undoSaved) { SaveUndo(); undoSaved = true; }
-                if (result.SourceZero is double found)
+                if (result.SourceZero is double offset)
                 {
+                    double found = anchor.Position + offset;
                     double correction = found - position;
                     clip.AutoOffset = found;
                     clip.Adjustment = 0;
                     clip.Correlation = null;
                     clip.Confidence = result.Confidence;
                     clip.Status = Math.Abs(correction) < 0.0005 ? "Уже синхронизирован"
-                        : local ? $"Уточнено на {correction * 1000:+0;-0} мс" : "Синхронизирован";
+                        : "Синхронизирован";
                     if (result is { ReferenceMatchStart: double at, CandidateMatchStart: double sourceAt, MatchLength: double length })
                         clip.Status += $" · общий звук {length:0.0} с (эталон {at:0.00} с, в файле {sourceAt:0.00} с)";
                     matched++;
@@ -198,7 +137,7 @@ public sealed partial class MainWindow : Window
                 {
                     clip.Status = result.Status switch
                     {
-                        AlignmentStatus.NoOverlap => "Недостаточно общего звука в диапазоне · позиция сохранена",
+                        AlignmentStatus.NoOverlap => "Недостаточно общего звука · позиция сохранена",
                         AlignmentStatus.Ambiguous => "Совпадение неоднозначно · позиция сохранена",
                         _ => "Совпадение не найдено · позиция сохранена"
                     };
@@ -216,7 +155,7 @@ public sealed partial class MainWindow : Window
         }
 
         StatusText.Text = $"Совпадений: {matched} из {candidates.Length} · без изменения: {candidates.Length - matched}. " +
-            (matched == 0 && !wide ? "Выберите общий фрагмент I/O и попробуйте широкий поиск." : matched < candidates.Length ? "Выберите дорожку для подробностей." : "");
+            (matched < candidates.Length ? "Выберите дорожку для подробностей." : "");
     });
 
     private void Rebase(ClipRow? next)
@@ -231,8 +170,6 @@ public sealed partial class MainWindow : Window
 
         reference = next;
         playPosition -= oldOrigin;
-        rangeIn -= oldOrigin;
-        rangeOut -= oldOrigin;
     }
 
     private void RemoveClip(object? sender, RoutedEventArgs args)
@@ -264,8 +201,8 @@ public sealed partial class MainWindow : Window
         ClearMedia();
         clips.Clear();
         undo.Clear();
+        redo.Clear();
         playPosition = 0;
-        rangeIn = rangeOut = null;
         reference = null;
         projectPath = null;
         dirty = false;
@@ -315,7 +252,6 @@ public sealed partial class MainWindow : Window
                 row.StoredSourceDuration = saved.SourceDuration;
                 row.SourceIn = saved.SourceIn;
                 row.SourceOut = saved.SourceOut;
-                row.ManuallyPositioned = saved.ManuallyPositioned || saved.Adjustment != 0;
                 await LoadWave(row, token);
                 loaded.Add(row);
             }
@@ -339,10 +275,7 @@ public sealed partial class MainWindow : Window
         reference = null;
         playPosition = 0;
         Rebase(clips.FirstOrDefault());
-        rangeIn = project.RangeIn;
-        rangeOut = project.RangeOut;
         ClipList.SelectedItem = reference;
-        ApplyAnalysis(project.Analysis);
         projectPath = path;
         dirty = false;
         StatusText.Text = $"Проект открыт · отсутствует файлов: {loaded.Count(row => !File.Exists(row.Path))}.";
@@ -373,7 +306,7 @@ public sealed partial class MainWindow : Window
 
     private Task WriteProject(string path) => ProjectFiles.SaveAsync(path,
         new SyncProject(4, Path.GetFileNameWithoutExtension(path), reference?.Path, Analysis, Snapshots(),
-            media.Select(row => row.Path).ToArray(), rangeIn, rangeOut));
+            media.Select(row => row.Path).ToArray()));
 
     private async void Export(object? sender, RoutedEventArgs args) => await Run(async _ =>
     {
@@ -439,11 +372,9 @@ public sealed partial class MainWindow : Window
     private async void ShowHelp(object? sender, RoutedEventArgs args) => await Dialog("Справка AudioSync",
         """
         Перенесите записи из медиапула на таймлайн. Верхняя дорожка задаёт ноль.
-        После синхронизации положительное смещение означает более позднее начало.
-        I и O или протяжка по линейке выделяют область анализа. После ручного сдвига поиск уточняет позицию вблизи неё.
+        Синхронизация сравнивает полные исходники. Обрезка применяется в предпросмотре и экспорте.
         Перетащите край клипа или нажмите Shift+[ / Shift+] для обрезки до курсора.
         Для ручной поправки потяните клип влево или вправо. Для смены порядка перетащите заголовок дорожки.
-        Режимы используют SoundFingerprinting. Плотный поиск извлекает отпечатки чаще и может занять больше времени.
         Нужно не менее секунды общего звука. Повторяющийся звук и длинные записи могут мешать совпадению.
         
         Ctrl+N · новый проект
@@ -455,6 +386,7 @@ public sealed partial class MainWindow : Window
         Delete · удалить выделенную дорожку
         Пробел · пуск / пауза, ← и → · шаг кадра в режиме паузы
         Ctrl+Z · отменить правку таймлайна
+        Ctrl+Shift+Z · вернуть правку таймлайна
         Esc · отменить обработку
         F1 · открыть эту справку
         
@@ -507,7 +439,7 @@ public sealed partial class MainWindow : Window
         {
             switch (args.Key)
             {
-                case Key.Z: Undo(this, args); break;
+                case Key.Z: ApplyHistory(args.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
                 case Key.N: NewProject(this, args); break;
                 case Key.O: OpenProject(this, args); break;
                 case Key.I: AddFiles(this, args); break;
@@ -519,7 +451,6 @@ public sealed partial class MainWindow : Window
         args.Handled = true;
     }
 
-    private void Cancel(object? sender, RoutedEventArgs args) => operation?.Cancel();
 
     private async Task Run(Func<CancellationToken, Task> action)
     {
@@ -552,19 +483,10 @@ public sealed partial class MainWindow : Window
 
         var selected = ClipList.SelectedItem as ClipRow;
         bool editable = ready && operation is null;
-        AddButton.IsEnabled = OpenButton.IsEnabled = NewButton.IsEnabled = ModeBox.IsEnabled =
-            RangeBox.IsEnabled = ClipList.IsEnabled = editable;
+        AddButton.IsEnabled = OpenButton.IsEnabled = NewButton.IsEnabled = ClipList.IsEnabled = editable;
         SyncButton.IsEnabled = editable && reference is { HasAudio: true } && clips.Count(clip => clip.HasAudio) >= 2;
-        WideSyncButton.IsEnabled = SyncButton.IsEnabled;
-        RangeBox.IsVisible = AnalysisRange is null;
-        RangeBox.IsEnabled = editable && AnalysisRange is null;
-        SearchDistanceLabel.Text = AnalysisRange is null ? "Широкий поиск, ± сек." : "Общий фрагмент I/O";
-        SyncButton.Content = AnalysisRange is not null ? "Синхр. диапазон" : "Синхронизировать";
         SaveButton.IsEnabled = editable && media.Count > 0;
         ExportButton.IsEnabled = editable && clips.Count > 0;
-        RemoveButton.IsEnabled = editable && selected is not null;
-        UndoButton.IsEnabled = editable && undo.Count > 0;
-        CancelButton.IsEnabled = operation is not null;
         PlayButton.IsEnabled = editable && clips.Count > 0;
         UpdateEditor();
     }
@@ -591,7 +513,6 @@ public sealed class ClipRow(string path) : INotifyPropertyChanged
     public double? StoredSourceDuration { get; set; }
     public double SourceIn { get; set; }
     public double? SourceOut { get; set; }
-    public bool ManuallyPositioned { get; set; }
     public ClipTiming Timing => new(Position, SourceIn, SourceOut ?? SourceDuration);
     public double VisibleStart => Timing.Visible.Start;
     public double VisibleEnd => Timing.Visible.End;
@@ -600,7 +521,7 @@ public sealed class ClipRow(string path) : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public SavedClip Snapshot() => new(Path, AutoOffset, Adjustment, Correlation, Status.Length > 0
-        ? Status : Adjustment != 0 ? "Ручная поправка" : HasAudio ? "Ожидает синхронизации" : Details, SourceIn, SourceOut, ManuallyPositioned, SourceDuration, Confidence);
+        ? Status : Adjustment != 0 ? "Ручная поправка" : HasAudio ? "Ожидает синхронизации" : Details, SourceIn, SourceOut, SourceDuration, Confidence);
 
     public void UpdateResult(bool isReference)
     {
@@ -616,5 +537,3 @@ public sealed class ClipRow(string path) : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Result)));
     }
 }
-
-

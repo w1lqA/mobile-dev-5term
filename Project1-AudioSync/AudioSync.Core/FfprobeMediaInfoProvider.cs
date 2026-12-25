@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace AudioSync.Core;
 
-public sealed record MediaInfo(TimeSpan? Duration, int? Width, int? Height, bool HasAudio, string? VideoFrameRate = null, int? AudioChannels = null, int? AudioSampleRate = null);
+public sealed record MediaInfo(TimeSpan? Duration, int? Width, int? Height, bool HasAudio, string? VideoFrameRate = null, int? AudioChannels = null, int? AudioSampleRate = null, string? SourceTimecode = null);
 
 public sealed class FfprobeMediaInfoProvider
 {
@@ -20,7 +20,7 @@ public sealed class FfprobeMediaInfoProvider
             CreateNoWindow = true
         };
         foreach (var argument in new[] { "-v", "error", "-show_entries",
-            "stream=codec_type,width,height,avg_frame_rate,channels,sample_rate:format=duration", "-of", "json", Path.GetFullPath(path) })
+            "stream=codec_type,width,height,avg_frame_rate,channels,sample_rate:stream_tags=timecode:format=duration:format_tags=timecode", "-of", "json", Path.GetFullPath(path) })
             options.ArgumentList.Add(argument);
 
         using var process = new Process { StartInfo = options };
@@ -57,7 +57,7 @@ public sealed class FfprobeMediaInfoProvider
     {
         int? width = null, height = null;
         bool hasAudio = false;
-        string? frameRate = null;
+        string? frameRate = null, videoTimecode = null, dataTimecode = null;
         int? channels = null, sampleRate = null;
         if (root.TryGetProperty("streams", out var streams))
         {
@@ -66,6 +66,7 @@ public sealed class FfprobeMediaInfoProvider
                 if (!stream.TryGetProperty("codec_type", out var type))
                     continue;
 
+                if (type.GetString() == "data") dataTimecode ??= ReadTimecode(stream);
                 if (type.GetString() == "audio" && !hasAudio)
                 {
                     hasAudio = true;
@@ -79,6 +80,7 @@ public sealed class FfprobeMediaInfoProvider
                     stream.TryGetProperty("height", out var h) && h.TryGetInt32(out var pixelsHigh))
                 {
                     if (stream.TryGetProperty("avg_frame_rate", out var fps)) frameRate = fps.GetString();
+                    videoTimecode = ReadTimecode(stream);
                     width = pixelsWide;
                     height = pixelsHigh;
                 }
@@ -92,6 +94,15 @@ public sealed class FfprobeMediaInfoProvider
             seconds >= 0 && seconds < TimeSpan.MaxValue.TotalSeconds)
             duration = TimeSpan.FromSeconds(seconds);
 
-        return new MediaInfo(duration, width, height, hasAudio, frameRate, channels, sampleRate);
+        return new MediaInfo(duration, width, height, hasAudio, frameRate, channels, sampleRate,
+            videoTimecode ?? dataTimecode ?? ReadTimecode(format));
+    }
+
+    private static string? ReadTimecode(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("tags", out var tags))
+            return null;
+        return tags.EnumerateObject().FirstOrDefault(tag => tag.Name.Equals("timecode", StringComparison.OrdinalIgnoreCase))
+            .Value is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
     }
 }

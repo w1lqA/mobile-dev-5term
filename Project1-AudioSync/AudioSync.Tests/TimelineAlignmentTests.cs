@@ -6,29 +6,6 @@ namespace AudioSync.Tests;
 public sealed class TimelineAlignmentTests
 {
     [Fact]
-    public void RangeCropsLongReferenceAndReturnsSourceZeroAfterTrim()
-    {
-        var request = AlignmentRequest.Create(new ClipTiming(0, 0, 900),
-            new ClipTiming(53.3, 0.5, 4), new TimeRange(52, 58), 53.3, 2);
-        Assert.NotNull(request);
-        Assert.Equal(6, request.Value.ReferenceSource.Length, 8);
-        Assert.Equal(3.5, request.Value.CandidateSource.Length, 8);
-        Assert.Equal(53, request.Value.SourceZeroFromLag(1.5), 8);
-        Assert.Null(AlignmentRequest.Create(new ClipTiming(0, 0, 900), new ClipTiming(53.3, 0.5, 4),
-            new TimeRange(500, 510), 53.3, 2));
-    }
-
-    [Fact]
-    public void WideRangeCanSearchAClipBeyondTheOrdinaryOffsetLimit()
-    {
-        var request = AlignmentRequest.Create(new ClipTiming(0, 0, 180), new ClipTiming(0, 0, 5),
-            new TimeRange(120, 126), 0, 43, searchWholeClip: true);
-        Assert.NotNull(request);
-        Assert.Equal(120, request.Value.ReferenceSource.Start);
-        Assert.Equal(124, request.Value.SourceZeroFromLag(4));
-    }
-
-    [Fact]
     public void TrimKeepsSourceOriginAndExportsSourceIn()
     {
         var timing = new ClipTiming(10, 0, 8).Trim(true, 12, 8, 0.04).Trim(false, 16, 8, 0.04);
